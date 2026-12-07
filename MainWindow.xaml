@@ -551,7 +551,7 @@
                         <ListView x:Name="ScheduleList" SelectionMode="Extended" HorizontalContentAlignment="Stretch"
                                   ScrollViewer.HorizontalScrollBarVisibility="Auto">
                             <ListView.View>
-                                <GridView>
+                                <GridView ColumnHeaderContainerStyle="{StaticResource ThemedGridHeader}">
                                     <GridViewColumn Width="30">
                                         <GridViewColumn.CellTemplate>
                                             <DataTemplate>
