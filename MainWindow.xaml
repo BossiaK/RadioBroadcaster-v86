@@ -182,6 +182,10 @@
             <MenuItem Header="Ustaw na _antenę" Click="SetAir_Click"
                       ToolTip="Ta playlista będzie grana od następnego utworu"/>
             <MenuItem Header="_Sortuj…" Click="MenuSort_Click"/>
+            <MenuItem x:Name="MenuCopyTo" Header="_Kopiuj zaznaczone do playlisty"
+                      ToolTip="Kopiuje zaznaczone utwory z bieżącej playlisty na koniec wybranej innej playlisty (także z menu podręcznego listy)">
+                <MenuItem Header="(brak innych playlist)" IsEnabled="False"/>
+            </MenuItem>
             <Separator/>
             <MenuItem Header="S_zukaj utworów i folderów" InputGestureText="Ctrl+F" Click="MenuSearch_Click"/>
         </MenuItem>

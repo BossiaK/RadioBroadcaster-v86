@@ -77,6 +77,10 @@ public partial class MainWindow : Window
         SilenceKeepBox.ItemsSource = SilenceRemoveLabels;
         JingleBox.ItemsSource = _jingles;
         InitSchedule();
+        MenuCopyTo.SubmenuOpened += (_, e) =>
+        {
+            if (ReferenceEquals(e.OriginalSource, MenuCopyTo)) FillCopyMenu(MenuCopyTo, SelectedTab);
+        };
 
         foreach (var sv in _settings.Servers) _servers.Add(sv);
         ServerList.ItemsSource = _servers;
@@ -2265,6 +2269,10 @@ public partial class MainWindow : Window
         menu.Items.Add(toEnd);
         menu.Items.Add(asNext);
         menu.Items.Add(new Separator());
+        var copyTo = new MenuItem { Header = Loc.T("Kopiuj do playlisty") };
+        copyTo.Items.Add(new MenuItem { Header = Loc.T("(brak innych playlist)"), IsEnabled = false });   // żeby pozycja miała strzałkę; lista powstaje przy otwarciu menu
+        menu.Opened += (_, _) => FillCopyMenu(copyTo, tab);
+        menu.Items.Add(copyTo);
         var editTags = new MenuItem { Header = Loc.T("Edytuj tagi…") };
         editTags.Click += (_, _) => EditTags(tab.ListBox.SelectedItems.Cast<TrackItem>().ToList());
         menu.Items.Add(editTags);
@@ -2300,6 +2308,68 @@ public partial class MainWindow : Window
         PlaylistTabs.Items.Add(item);
         if (SearchActive) ApplyFilterTo(tab);
         return tab;
+    }
+
+    // ------------------------------------------------------------ kopiowanie utworów między playlistami
+
+    /// <summary>Wypełnia podmenu „Kopiuj do playlisty” nazwami pozostałych playlist (aktualnymi w chwili otwarcia menu).</summary>
+    private void FillCopyMenu(MenuItem parent, PlaylistTab source)
+    {
+        parent.Items.Clear();
+        var others = _tabs.Where(t => !ReferenceEquals(t, source)).ToList();
+        if (others.Count == 0)
+        {
+            parent.Items.Add(new MenuItem { Header = Loc.T("(brak innych playlist)"), IsEnabled = false });
+            return;
+        }
+
+        foreach (var target in others)
+        {
+            var mi = new MenuItem { Header = target.Name.Replace("_", "__") };   // „_” w nazwie nie może zostać klawiszem dostępu
+            var t = target;
+            mi.Click += (_, _) => CopySelectedTo(source, t);
+            parent.Items.Add(mi);
+        }
+    }
+
+    /// <summary>Kopiuje zaznaczone utwory (w kolejności z playlisty źródłowej) na koniec playlisty docelowej; źródło zostaje bez zmian.</summary>
+    private void CopySelectedTo(PlaylistTab source, PlaylistTab target)
+    {
+        var selected = source.ListBox.SelectedItems.Cast<TrackItem>().ToHashSet();
+        if (selected.Count == 0)
+        {
+            AppendLog("Zaznacz utwory do skopiowania.");
+            return;
+        }
+
+        var ordered = source.Tracks.Where(selected.Contains).ToList();
+
+        // „Bez duplikatów”: utwory, które są już na playliście docelowej, pomijamy (jak przy dodawaniu plików)
+        var existing = NoDupCheck.IsChecked == true
+            ? new HashSet<string>(target.Tracks.Select(x => NormalizePath(x.Path)), StringComparer.OrdinalIgnoreCase)
+            : null;
+
+        int added = 0, skipped = 0;
+        foreach (var t in ordered)
+        {
+            if (existing != null && !existing.Add(NormalizePath(t.Path)))
+            {
+                skipped++;
+                continue;
+            }
+            target.Tracks.Add(t.Clone());
+            added++;
+        }
+
+        if (added > 0)
+        {
+            ApplyAutoSort(target);
+            SaveSettings();
+        }
+
+        AppendLog(skipped > 0
+            ? $"Skopiowano {added} utw. do playlisty „{target.Name}” (pominięto duplikaty: {skipped})."
+            : $"Skopiowano {added} utw. do playlisty „{target.Name}”.");
     }
 
     /// <summary>Nazwy zakładek; ta, z której gra antena, ma znacznik ▶ i pogrubienie.</summary>
