@@ -1,0 +1,41 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+
+    <!-- Podstawowe odstępy (wcześniej w MainWindow.Resources). W motywie ciemnym ten sam zestaw
+         stylów jest nadpisywany przez DarkStyles.xaml (z dodatkowymi szablonami kontrolek). -->
+    <!-- Podpowiedzi: tekst zawija się w wierszach (maks. szerokość), zamiast ciągnąć się w jednej długiej linii -->
+    <Style TargetType="ToolTip">
+        <Setter Property="MaxWidth" Value="460"/>
+        <Style.Resources>
+            <DataTemplate DataType="{x:Type sys:String}">
+                <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+            </DataTemplate>
+        </Style.Resources>
+    </Style>
+    <Style TargetType="Button">
+        <Setter Property="Padding" Value="10,4"/>
+        <Setter Property="Margin" Value="2"/>
+    </Style>
+    <Style TargetType="TextBox">
+        <Setter Property="Margin" Value="3"/>
+        <Setter Property="Padding" Value="2"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style TargetType="PasswordBox">
+        <Setter Property="Margin" Value="3"/>
+        <Setter Property="Padding" Value="2"/>
+    </Style>
+    <Style TargetType="ComboBox">
+        <Setter Property="Margin" Value="3"/>
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+        <Setter Property="MinWidth" Value="100"/>
+    </Style>
+    <Style TargetType="CheckBox">
+        <Setter Property="Margin" Value="3,4"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style TargetType="Label">
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+</ResourceDictionary>

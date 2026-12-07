@@ -1,0 +1,836 @@
+<Window x:Class="RadioBroadcaster.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:RadioBroadcaster"
+        Title="Radio Broadcaster" Icon="app.ico" Height="780" Width="1260" MinHeight="750" MinWidth="1220"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource WindowBg}" Foreground="{DynamicResource TextFg}"
+        Loaded="Window_Loaded" Closing="Window_Closing">
+
+    <Window.Resources>
+        <local:LocConverter x:Key="LocConv"/>
+        <Style x:Key="TrackTextStyle" TargetType="TextBlock">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                    <Setter Property="FontWeight" Value="Bold"/>
+                    <Setter Property="Foreground" Value="{DynamicResource CurrentTrackFg}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Wiersz utworu: zielone tło, gdy utwór jest właśnie na antenie -->
+        <Style x:Key="TrackRowStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="3"/>
+            <Setter Property="Padding" Value="4,1"/>
+            <Setter Property="Margin" Value="-2,0,0,0"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource CurrentTrackBg}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <DataTemplate x:Key="TrackTemplate">
+            <Border Style="{StaticResource TrackRowStyle}">
+                <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" Style="{StaticResource TrackTextStyle}"/>
+            </Border>
+        </DataTemplate>
+
+        <!-- Wpis historii emisji: data i godzina + tytuł -->
+        <DataTemplate x:Key="HistoryTemplate">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding TimeText}" Foreground="{DynamicResource MutedFg}" FontFamily="Consolas" Margin="0,0,10,0"/>
+                <TextBlock Grid.Column="1" Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+            </Grid>
+        </DataTemplate>
+
+        <!-- ===== Tabela playlisty: pełna siatka z ciągłymi liniami =====
+             Wiersze nie mają odstępów ani zaokrągleń; każda komórka wypełnia całą wysokość wiersza i ma pionową linię po lewej,
+             a każdy wiersz – poziomą linię na dole. Dzięki temu linie są nieprzerwane (także na pasku z nazwą folderu). -->
+
+        <!-- komórka tabeli (pionowa linia po lewej, bez marginesów, żeby linie łączyły się między wierszami) -->
+        <Style x:Key="CellStyle" TargetType="Border">
+            <Setter Property="BorderThickness" Value="1,0,0,0"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource GridLineBr}"/>
+            <Setter Property="Padding" Value="6,2"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+        </Style>
+
+        <!-- wiersz utworu: linia pozioma na dole, zielone tło, gdy utwór jest na antenie -->
+        <Style x:Key="TableRowStyle" TargetType="Border">
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource GridLineBr}"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource CurrentTrackBg}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- kontener elementu listy playlisty: bez wcięć i odstępów, żeby tabela była szczelna -->
+        <Style x:Key="PlaylistItemStyle" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+        </Style>
+
+        <!-- nagłówek tabeli playlisty (te same szerokości kolumn co w wierszu) -->
+        <Border x:Key="PlaylistHeader" x:Shared="False" BorderThickness="0,0,0,1" SnapsToDevicePixels="True"
+                BorderBrush="{DynamicResource GridLineBr}" Background="{DynamicResource TableHeaderBg}"
+                TextElement.FontSize="11" TextElement.FontWeight="SemiBold"
+                TextElement.Foreground="{DynamicResource MutedFg}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="36"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="60"/>
+                    <ColumnDefinition Width="82"/>
+                    <ColumnDefinition Width="58"/>
+                    <ColumnDefinition Width="118"/>
+                </Grid.ColumnDefinitions>
+                <Border Padding="0,3"><TextBlock Text="Nr" HorizontalAlignment="Center"/></Border>
+                <Border Grid.Column="1" Style="{StaticResource CellStyle}"><TextBlock Text="Nazwa utworu"/></Border>
+                <Border Grid.Column="2" Style="{StaticResource CellStyle}"><TextBlock Text="Czas" HorizontalAlignment="Right"/></Border>
+                <Border Grid.Column="3" Style="{StaticResource CellStyle}"><TextBlock Text="Bitrate" HorizontalAlignment="Right"/></Border>
+                <Border Grid.Column="4" Style="{StaticResource CellStyle}"><TextBlock Text="Kodek"/></Border>
+                <Border Grid.Column="5" Style="{StaticResource CellStyle}"><TextBlock Text="Data pliku"/></Border>
+            </Grid>
+        </Border>
+
+        <!-- Utwór na playliście: numer, nazwa, czas, bitrate, kodek, data modyfikacji pliku;
+             nad pierwszym utworem folderu – pasek z nazwą folderu (na całą szerokość) -->
+        <DataTemplate x:Key="PlaylistTrackTemplate">
+            <StackPanel>
+                <Border Background="{DynamicResource FolderBandBg}" BorderThickness="0,0,0,1"
+                        BorderBrush="{DynamicResource GridLineBr}" Padding="8,3" SnapsToDevicePixels="True"
+                        ToolTip="{Binding Folder}">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding FolderHeader}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <TextBlock Text="{Binding FolderHeader, StringFormat=📁 {0}}" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{DynamicResource MutedFg}" TextTrimming="CharacterEllipsis"/>
+                </Border>
+                <Border Style="{StaticResource TableRowStyle}">
+                    <!-- tabela: nr | nazwa utworu | czas | bitrate | kodek | data pliku (szerokości zgodne z PlaylistHeader) -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="36"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="60"/>
+                            <ColumnDefinition Width="82"/>
+                            <ColumnDefinition Width="58"/>
+                            <ColumnDefinition Width="118"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding NumberText}" FontFamily="Consolas" HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" Style="{StaticResource TrackTextStyle}"/>
+                        <Border Grid.Column="1" Style="{StaticResource CellStyle}">
+                            <TextBlock Text="{Binding Meta}" TextTrimming="CharacterEllipsis" Style="{StaticResource TrackTextStyle}"
+                                       VerticalAlignment="Center" ToolTip="{Binding Path}"/>
+                        </Border>
+                        <Border Grid.Column="2" Style="{StaticResource CellStyle}">
+                            <TextBlock Text="{Binding DurationText}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       Style="{StaticResource TrackTextStyle}"/>
+                        </Border>
+                        <Border Grid.Column="3" Style="{StaticResource CellStyle}">
+                            <TextBlock Text="{Binding BitrateText}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       Style="{StaticResource TrackTextStyle}" ToolTip="{Binding BitrateTip}"/>
+                        </Border>
+                        <Border Grid.Column="4" Style="{StaticResource CellStyle}">
+                            <TextBlock Text="{Binding Codec}" VerticalAlignment="Center" Style="{StaticResource TrackTextStyle}"
+                                       ToolTip="{Binding CodecTip}"/>
+                        </Border>
+                        <Border Grid.Column="5" Style="{StaticResource CellStyle}">
+                            <TextBlock Text="{Binding ModifiedText}" Foreground="{DynamicResource MutedFg}" FontSize="11"
+                                       VerticalAlignment="Center" ToolTip="Data modyfikacji pliku"/>
+                        </Border>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+    </Window.Resources>
+
+    <DockPanel>
+    <!-- ===== Menu główne ===== -->
+    <Menu x:Name="MainMenu" DockPanel.Dock="Top">
+        <MenuItem Header="_Plik">
+            <MenuItem Header="Dodaj _pliki…" Click="AddFiles_Click"
+                      ToolTip="Dodaje utwory (albo listę M3U / M3U8) do bieżącej playlisty"/>
+            <MenuItem Header="Dodaj _folder…" Click="AddFolder_Click"
+                      ToolTip="Dodaje wszystkie utwory z folderu i podfolderów do bieżącej playlisty"/>
+            <MenuItem Header="Zapisz playlistę jako _M3U8…" Click="ExportM3u_Click"/>
+            <Separator/>
+            <MenuItem Header="_Zamknij" InputGestureText="Alt+F4" Click="MenuExit_Click"/>
+        </MenuItem>
+        <MenuItem Header="P_laylista">
+            <MenuItem Header="_Nowa playlista…" Click="NewPlaylist_Click"/>
+            <MenuItem Header="Zmień _nazwę…" Click="RenamePlaylist_Click"/>
+            <MenuItem Header="_Usuń playlistę" Click="DeletePlaylist_Click"/>
+            <Separator/>
+            <MenuItem Header="Ustaw na _antenę" Click="SetAir_Click"
+                      ToolTip="Ta playlista będzie grana od następnego utworu"/>
+            <MenuItem Header="_Sortuj…" Click="MenuSort_Click"/>
+            <Separator/>
+            <MenuItem Header="S_zukaj utworów i folderów" InputGestureText="Ctrl+F" Click="MenuSearch_Click"/>
+        </MenuItem>
+        <MenuItem x:Name="MenuBroadcast" Header="_Nadawanie" SubmenuOpened="MenuBroadcast_SubmenuOpened">
+            <MenuItem x:Name="MenuPlay" Header="_Play" Click="Play_Click"/>
+            <MenuItem x:Name="MenuStop" Header="_Stop" Click="Stop_Click"/>
+            <MenuItem x:Name="MenuSkip" Header="_Następny" Click="Skip_Click"/>
+            <Separator/>
+            <MenuItem x:Name="MenuBroadcastToggle" Header="_Włącz nadawanie" Click="Broadcast_Click"/>
+            <MenuItem Header="Zagraj _dżingiel teraz" Click="JingleNow_Click"/>
+        </MenuItem>
+        <MenuItem Header="_Ustawienia">
+            <MenuItem x:Name="AutoStartCheck" Header="▶ _Autostart nadawania" IsCheckable="True"
+                      ToolTip="Po uruchomieniu programu od razu łączy z serwerami i zaczyna odtwarzanie"/>
+            <MenuItem x:Name="WinStartCheck" Header="🪟 _Uruchom z Windows" IsCheckable="True" Click="WinStart_Click"
+                      ToolTip="Uruchamia program automatycznie po zalogowaniu do Windows (wpis tylko dla bieżącego użytkownika, bez uprawnień administratora). Razem z „Autostart nadawania” radio rusza samo po włączeniu komputera."/>
+            <MenuItem x:Name="DarkCheck" Header="🌙 _Ciemny motyw" IsCheckable="True"
+                      ToolTip="Przełącza jasny / ciemny wygląd aplikacji (zapamiętywane)"
+                      Checked="Theme_Changed" Unchecked="Theme_Changed"/>
+            <MenuItem Header="🌐 Język / Language">
+                <MenuItem x:Name="LangPl" Header="Polski" Tag="pl" IsCheckable="True" Click="Language_Click"/>
+                <MenuItem x:Name="LangEn" Header="English" Tag="en" IsCheckable="True" Click="Language_Click"/>
+            </MenuItem>
+            <Separator/>
+            <MenuItem Header="Dżingle" Tag="JinglesTab" Click="MenuGoTab_Click"/>
+            <MenuItem Header="Dźwięk" Tag="SoundTab" Click="MenuGoTab_Click"/>
+            <MenuItem Header="Korektor" Tag="EqTab" Click="MenuGoTab_Click"/>
+            <MenuItem Header="Stereo" Tag="StereoTab" Click="MenuGoTab_Click"/>
+            <MenuItem Header="Serwery" Tag="ServersTab" Click="MenuGoTab_Click"/>
+        </MenuItem>
+        <MenuItem Header="P_omoc">
+            <MenuItem Header="ℹ  _O programie" Click="About_Click"
+                      ToolTip="Wersja programu, data kompilacji, autorzy"/>
+        </MenuItem>
+    </Menu>
+
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="130"/>
+        </Grid.RowDefinitions>
+
+        <!-- ===== Na antenie ===== -->
+        <Border Grid.Row="0" Padding="14" Margin="0,0,0,8" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1"
+                CornerRadius="6" Background="{DynamicResource PanelBg}">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <!-- Kontrolka ON AIR: świeci na czerwono, gdy nadawanie jest połączone z serwerem -->
+                    <Border x:Name="OnAirBadge" Grid.Column="0" Margin="0,0,12,0" Padding="10,2" CornerRadius="4"
+                            VerticalAlignment="Center" BorderThickness="1"
+                            BorderBrush="{DynamicResource BorderBr}" Background="{DynamicResource OnAirOffBg}"
+                            ToolTip="ON AIR – świeci, gdy nadawanie jest połączone z serwerem">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="OnAirDot" Text="●" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource OnAirOffFg}"/>
+                            <TextBlock x:Name="OnAirText" Text="ON AIR" FontWeight="Bold" FontSize="14"
+                                       VerticalAlignment="Center" Foreground="{DynamicResource OnAirOffFg}"/>
+                        </StackPanel>
+                    </Border>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="PlayStateText" Text="■ Zatrzymane" Foreground="{DynamicResource MutedFg}"
+                                   FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,18,0"
+                                   ToolTip="Stan odtwarzania (przyciski Play / Stop)"/>
+                        <TextBlock x:Name="StatusText" Text="● Nadawanie wyłączone" Foreground="{DynamicResource MutedFg}"
+                                   FontWeight="Bold" VerticalAlignment="Center"
+                                   ToolTip="Stan nadawania na serwery (przycisk „Włącz nadawanie”)"/>
+                        <TextBlock x:Name="ListenersText" Text="" Margin="18,0,0,0" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" Visibility="Collapsed"
+                                   ToolTip="Aktualna liczba słuchaczy (odświeżana co ok. 10 s)"/>
+                    </StackPanel>
+                </Grid>
+                <!-- Teraz gramy (z przewijaniem) i Następny – obok siebie, każdy w lekko wypukłej ramce -->
+                <Grid Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="20"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid Grid.Column="0" Margin="2,2,2,6">
+                        <!-- tło ramki z subtelnym cieniem (cień na osobnym elemencie, żeby nie rozmywał tekstu) -->
+                        <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource PanelBorder}"
+                                BorderThickness="1" CornerRadius="6">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="6" ShadowDepth="1.5" Direction="270" Opacity="0.22" Color="Black"/>
+                            </Border.Effect>
+                        </Border>
+                        <!-- jasna krawędź u góry daje wrażenie lekkiego wypukłenia -->
+                        <Border BorderBrush="#40FFFFFF" BorderThickness="0,1,0,0" CornerRadius="6" Padding="10,6,10,8">
+                            <StackPanel>
+                            <TextBlock Text="Teraz" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,0"
+                                       Foreground="{DynamicResource MutedFg}"/>
+                            <TextBlock x:Name="NowPlayingText" Text="—" FontSize="22" FontWeight="SemiBold"
+                                       Margin="0,0,0,2" TextTrimming="CharacterEllipsis"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <!-- pasek postępu jest też suwakiem przewijania: klik lub przeciągnięcie = przewiń bieżący utwór -->
+                                <Grid x:Name="SeekArea" Background="Transparent" Height="20" VerticalAlignment="Center"
+                                      MouseLeftButtonDown="Seek_MouseDown" MouseMove="Seek_MouseMove"
+                                      MouseLeftButtonUp="Seek_MouseUp" LostMouseCapture="Seek_LostCapture">
+                                    <ProgressBar x:Name="TrackProgress" Minimum="0" Maximum="1" Height="8" VerticalAlignment="Center"/>
+                                </Grid>
+                                <TextBlock x:Name="TimeText" Grid.Column="1" Text="0:00 / 0:00" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                            </Grid>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                    <Grid Grid.Column="2" Margin="2,2,2,6">
+                        <!-- tło ramki z subtelnym cieniem (cień na osobnym elemencie, żeby nie rozmywał tekstu) -->
+                        <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource PanelBorder}"
+                                BorderThickness="1" CornerRadius="6">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="6" ShadowDepth="1.5" Direction="270" Opacity="0.22" Color="Black"/>
+                            </Border.Effect>
+                        </Border>
+                        <!-- jasna krawędź u góry daje wrażenie lekkiego wypukłenia -->
+                        <Border BorderBrush="#40FFFFFF" BorderThickness="0,1,0,0" CornerRadius="6" Padding="10,6,10,8">
+                            <StackPanel>
+                            <TextBlock Text="Następne" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,0"
+                                       Foreground="{DynamicResource MutedFg}"/>
+                            <TextBlock x:Name="NextText" Text="—" FontSize="22" FontWeight="Normal"
+                                       Margin="0,0,0,2" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource MutedFg}"
+                                       ToolTip="Co zagra po bieżącym utworze (dżingiel, kolejka albo playlista)"/>
+                            <TextBlock x:Name="NextTimeText" Text="" Height="20" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource MutedFg}"
+                                       ToolTip="Czas całkowity następnego utworu"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <Button x:Name="PlayButton" Content="▶  Play" FontWeight="SemiBold" Click="Play_Click" Width="88"
+                            ToolTip="Zaczyna odtwarzanie playlisty. Nie łączy z serwerami – nadawanie włączasz osobnym przyciskiem (przy wyłączonym nadawaniu muzykę słychać w odsłuchu lokalnym)."/>
+                    <Button x:Name="StopButton" Content="■  Stop" IsEnabled="False" Click="Stop_Click" Width="88"
+                            ToolTip="Zatrzymuje odtwarzanie. Jeśli nadawanie jest włączone, serwery zostają połączone (idzie cisza)."/>
+                    <Button x:Name="SkipButton" Content="⏭  Następny" IsEnabled="False" Click="Skip_Click" Width="116"/>
+                    <!-- stała szerokość: napis zmienia się (Włącz / Wyłącz nadawanie), a reszta wiersza ma się nie przesuwać -->
+                    <Button x:Name="BroadcastButton" Content="📡  Włącz nadawanie" FontWeight="SemiBold" Margin="14,2,2,2" Click="Broadcast_Click" Width="196"
+                            ToolTip="Łączy z zaznaczonymi serwerami albo je rozłącza – niezależnie od Play / Stop. Pojedynczy serwer możesz wyłączyć na liście w zakładce „Serwery” bez przerywania odtwarzania."/>
+                    <CheckBox x:Name="MonitorCheck" Content="Odsłuch lokalny" Margin="16,0,0,0"
+                              Checked="Monitor_Changed" Unchecked="Monitor_Changed"/>
+                    <TextBlock Text="Głośność wyjścia:" VerticalAlignment="Center" Margin="20,0,6,0"/>
+                    <Slider x:Name="VolumeSlider" Minimum="0" Maximum="100" Value="100" Width="160"
+                            VerticalAlignment="Center" SmallChange="1" LargeChange="10" IsMoveToPointEnabled="True"
+                            ToolTip="Głośność strumienia nadawanego na antenę (słyszy ją też odsłuch lokalny)"/>
+                    <TextBlock x:Name="VolumeText" Text="100%" Width="44" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- ===== Środek: playlista + ustawienia ===== -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.2*"/>
+                <ColumnDefinition Width="1*"/>
+            </Grid.ColumnDefinitions>
+
+            <GroupBox Grid.Column="0" Header="Playlisty (▶ = na antenie, dwuklik = zagraj następny)" Margin="0,0,6,0">
+                <DockPanel Margin="4">
+                    <!-- Wyszukiwarka utworów: filtruje wszystkie playlisty (nie wpływa na to, co gra na antenie) -->
+                    <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="🔍" VerticalAlignment="Center" Margin="4,0,6,0"/>
+                        <TextBox x:Name="SearchBox" Grid.Column="1" Padding="2" VerticalContentAlignment="Center"
+                                 TextChanged="SearchBox_TextChanged" PreviewKeyDown="SearchBox_PreviewKeyDown"
+                                 ToolTip="Szukaj w tytule, wykonawcy, nazwie pliku i folderze – we wszystkich playlistach (zakres wybierzesz z listy obok). Kilka słów: utwór musi zawierać każde z nich; polskie znaki są opcjonalne. Ctrl+F – ustaw kursor tutaj, Enter – przejdź do listy, Esc – wyczyść."/>
+                        <TextBlock Grid.Column="1" Text="Szukaj utworu lub folderu…" IsHitTestVisible="False"
+                                   Foreground="{DynamicResource MutedFg}" VerticalAlignment="Center" Margin="7,0,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <ComboBox x:Name="SearchScopeBox" Grid.Column="2" MinWidth="0" Margin="4,0,0,0" VerticalAlignment="Center"
+                                  ToolTip="Gdzie szukać: w utworach (tytuł, wykonawca, nazwa pliku), w folderach (ich nazwach i ścieżce) albo w obu naraz"/>
+                        <Button Grid.Column="3" Content="✕" Click="SearchClear_Click" Margin="4,0,0,0" ToolTip="Wyczyść wyszukiwanie"/>
+                    </Grid>
+                    <!-- Przyciski całej playlisty (nowa / nazwa / usuń / antena / sortuj / M3U): kolumna po prawej stronie listy, wszystkie tej samej wielkości (130x28).
+                         Przyciski utworów (dodaj, usuń, przesuń, tagi, do kolejki) są pod listą. -->
+                    <ScrollViewer x:Name="PlaylistButtonsScroll" DockPanel.Dock="Right" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="8,0,0,0">
+                        <StackPanel x:Name="PlaylistButtonsPanel" Width="130" VerticalAlignment="Top">
+                            <StackPanel.Resources>
+                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                    <Setter Property="Width" Value="130"/>
+                                    <Setter Property="Height" Value="28"/>
+                                    <Setter Property="Margin" Value="0,1"/>
+                                </Style>
+                            </StackPanel.Resources>
+                            <Button Content="＋ Nowa playlista…" Click="NewPlaylist_Click"/>
+                            <Button Content="Zmień nazwę…" Click="RenamePlaylist_Click"/>
+                            <Button Content="Usuń playlistę" Click="DeletePlaylist_Click"/>
+                            <Button Content="▶ Ustaw na antenę" Click="SetAir_Click"
+                                    ToolTip="Ta playlista będzie grana od następnego utworu"/>
+                            <Button x:Name="SortButton" Content="Sortuj ▾" Click="Sort_Click" ToolTip="Sortuj bieżącą playlistę"/>
+                            <Button Content="💾 M3U" Click="ExportM3u_Click" ToolTip="Zapisz bieżącą playlistę jako plik M3U8 (listy M3U można też dodawać przyciskiem „Dodaj pliki” albo przeciągnąć na listę)"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <!-- Limit odtworzeń jednego utworu: dziennie (od północy) i/lub tygodniowo (od poniedziałku) -->
+                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,2,0,0" ToolTip="Ile razy ten sam utwór z playlisty może zagrać w ciągu dnia (od północy) albo tygodnia (od poniedziałku). Utwory, które osiągnęły limit, są pomijane do końca okresu. Nie dotyczy utworów z kolejki ani wskazanych dwuklikiem. Gdy wszystkie utwory wyczerpią limit, jest on pomijany, żeby antena nie zamilkła.">
+                        <TextBlock Text="Limit odtworzeń utworu:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <CheckBox x:Name="LimitDayCheck" Content="dziennie, max"/>
+                        <TextBox x:Name="LimitDayBox" Width="40" Text="2" Margin="0,2,0,2"
+                                 IsEnabled="{Binding IsChecked, ElementName=LimitDayCheck}"/>
+                        <CheckBox x:Name="LimitWeekCheck" Content="tygodniowo, max" Margin="16,4,3,4"/>
+                        <TextBox x:Name="LimitWeekBox" Width="40" Text="5" Margin="0,2,0,2"
+                                 IsEnabled="{Binding IsChecked, ElementName=LimitWeekCheck}"/>
+                        <Button Content="Wyzeruj liczniki" Margin="16,0,0,0" Click="ResetPlayCounts_Click"
+                                ToolTip="Zeruje dzienne i tygodniowe liczniki odtworzeń wszystkich utworów"/>
+                    </WrapPanel>
+                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                        <CheckBox x:Name="ShuffleCheck" Content="Losowo (shuffle)"/>
+                        <CheckBox x:Name="LoopCheck" Content="Zapętl playlistę" Margin="16,4,3,4"/>
+                        <CheckBox x:Name="NoDupCheck" Content="Bez duplikatów" Margin="16,4,3,4"
+                                  ToolTip="Nie dodawaj ponownie plików, które już są na liście (playlisty i dżingle)"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="PlaylistSummary" DockPanel.Dock="Bottom" Margin="4,6,4,0" FontWeight="SemiBold"
+                               Foreground="{DynamicResource MutedFg}" TextTrimming="CharacterEllipsis"
+                               ToolTip="Liczba plików i łączny czas bieżącej playlisty"/>
+                    <!-- Przyciski utworów: pod listą (jak w zakładce Kolejka) -->
+                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                        <Button Content="Dodaj pliki…" Click="AddFiles_Click"/>
+                        <Button Content="Dodaj folder…" Click="AddFolder_Click"/>
+                        <Button Content="Usuń" Click="Remove_Click" ToolTip="Usuń zaznaczone utwory z playlisty"/>
+                        <Button Content="Wyczyść" Click="Clear_Click" ToolTip="Usuń wszystkie utwory z bieżącej playlisty"/>
+                        <Button Content="▲" Click="MoveUp_Click" ToolTip="W górę"/>
+                        <Button Content="▼" Click="MoveDown_Click" ToolTip="W dół"/>
+                        <Button Content="🏷 Tagi…" Click="EditTags_Click" ToolTip="Edytuj tagi zaznaczonych plików MP3 / FLAC (także prawy przycisk myszy)"/>
+                        <Button Content="➕ Do kolejki" Click="Enqueue_Click"
+                                ToolTip="Dodaj zaznaczone utwory na koniec kolejki (prawy przycisk myszy: więcej opcji)"/>
+                    </WrapPanel>
+                    <TabControl x:Name="PlaylistTabs"/>
+                </DockPanel>
+            </GroupBox>
+
+            <TabControl x:Name="SettingsTabs" Grid.Column="1">
+                <!-- Zakładka: Kolejka -->
+                <TabItem x:Name="QueueTab" Header="Kolejka (0)">
+                    <DockPanel Margin="8">
+                        <TextBlock DockPanel.Dock="Bottom" TextWrapping="Wrap" Foreground="{DynamicResource MutedFg}" Margin="3,8,3,0"
+                                   Text="Utwory z kolejki grają jako następne (po bieżącym), zanim antena wróci do playlisty – potem playlista gra dalej od miejsca, w którym została. Dodajesz je przyciskiem „➕ Do kolejki” albo prawym przyciskiem myszy na playliście, a także przeciągając pliki na tę listę. Dwuklik = zagraj teraz."/>
+                        <WrapPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                            <Button Content="Dodaj pliki…" Click="QueueAdd_Click"/>
+                            <Button Content="Usuń" Click="QueueRemove_Click"/>
+                            <Button Content="▲" Click="QueueUp_Click" ToolTip="W górę"/>
+                            <Button Content="▼" Click="QueueDown_Click" ToolTip="W dół"/>
+                            <Button Content="Wyczyść kolejkę" Click="QueueClear_Click"/>
+                            <Button Content="🏷 Tagi…" Click="QueueEditTags_Click" ToolTip="Edytuj tagi zaznaczonych plików MP3 / FLAC"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="QueueSummary" DockPanel.Dock="Bottom" Margin="4,6,4,0" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource MutedFg}" TextTrimming="CharacterEllipsis"
+                                   Text="W kolejce: 0 utw."
+                                   ToolTip="Liczba utworów w kolejce i ich łączny czas"/>
+                        <ListBox x:Name="QueueBox" SelectionMode="Extended" AllowDrop="True"
+                                 ItemTemplate="{StaticResource TrackTemplate}"
+                                 HorizontalContentAlignment="Stretch"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 Drop="Queue_Drop" MouseDoubleClick="Queue_DoubleClick"/>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- Zakładka: Historia -->
+                <TabItem Header="Historia">
+                    <DockPanel Margin="8">
+                        <TextBlock x:Name="HistoryInfo" DockPanel.Dock="Bottom" TextWrapping="Wrap" Foreground="{DynamicResource MutedFg}"
+                                   Margin="3,8,3,0"
+                                   Text="Każdy utwór i dżingiel jest zapisywany z datą i godziną startu na antenie (najnowsze na górze). Pełna historia trafia do pliku CSV, który otwiera się w Excelu (plik ma maks. 4 MB – najstarsze wpisy są usuwane)."/>
+                        <WrapPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                            <Button Content="Otwórz plik historii" Click="HistoryOpen_Click"/>
+                            <Button Content="Wyczyść historię" Click="HistoryClear_Click"/>
+                        </WrapPanel>
+                        <ListBox x:Name="HistoryBox" SelectionMode="Extended"
+                                 ItemTemplate="{StaticResource HistoryTemplate}"
+                                 HorizontalContentAlignment="Stretch"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- Zakładka: Dżingle -->
+                <TabItem x:Name="JinglesTab" Header="Dżingle">
+                    <DockPanel Margin="8">
+                        <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                            <TextBlock Text="Kiedy grać dżingiel:" FontWeight="SemiBold" Margin="3,0,0,2"/>
+                            <StackPanel Orientation="Horizontal">
+                                <CheckBox x:Name="JMinCheck" Content="co"/>
+                                <TextBox x:Name="JMinBox" Width="50" Text="15"/>
+                                <Label Content="minut"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <CheckBox x:Name="JTrkCheck" Content="co"/>
+                                <TextBox x:Name="JTrkBox" Width="50" Text="4"/>
+                                <Label Content="odtworzonych utworów"/>
+                            </StackPanel>
+                            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedFg}" Margin="3,2,3,6"
+                                       Text="Dżingiel nigdy nie przerywa utworu – wchodzi po jego zakończeniu. Jeśli zaznaczone są oba warunki, wygrywa ten, który nastąpi pierwszy."/>
+                            <CheckBox x:Name="JRandomCheck" Content="Losowa kolejność dżingli (inaczej po kolei)"/>
+                            <CheckBox x:Name="JHideMetaCheck" Content="Nie przekazuj tagów (ID3) dżingli na serwer – w czasie dżingla zostaje opis poprzedniego utworu" Margin="3,4,3,0"/>
+                            <Button Content="🔔  Zagraj dżingiel teraz" HorizontalAlignment="Left" Margin="2,6,2,2" Click="JingleNow_Click"/>
+                        </StackPanel>
+                        <WrapPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                            <Button Content="Dodaj dżingle…" Click="AddJingles_Click"/>
+                            <Button Content="Usuń" Click="RemoveJingle_Click"/>
+                            <Button Content="🏷 Tagi…" Click="JingleEditTags_Click" ToolTip="Edytuj tagi zaznaczonych plików MP3 / FLAC"/>
+                        </WrapPanel>
+                        <ListBox x:Name="JingleBox" SelectionMode="Extended" AllowDrop="True"
+                                 ItemTemplate="{StaticResource TrackTemplate}"
+                                 HorizontalContentAlignment="Stretch"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 Drop="Jingle_Drop"/>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- Zakładka: Harmonogram (zaplanowane odtworzenia plików o zadanej dacie i godzinie) -->
+                <TabItem x:Name="ScheduleTab" Header="Harmonogram">
+                    <DockPanel Margin="8">
+                        <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                            <TextBlock Text="Zaplanuj odtworzenie pliku:" FontWeight="SemiBold" Margin="3,0,0,2"/>
+                            <DockPanel>
+                                <Label Content="Plik:" DockPanel.Dock="Left" MinWidth="50"/>
+                                <Button DockPanel.Dock="Right" Content="Wybierz…" Click="ScheduleBrowse_Click"/>
+                                <Button DockPanel.Dock="Right" Content="Z zaznaczonego" Click="ScheduleFromSelection_Click"
+                                        ToolTip="Bierze zaznaczony utwór z playlisty (albo z kolejki)"/>
+                                <TextBox x:Name="ScheduleFileBox"/>
+                            </DockPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Label Content="Data:" MinWidth="50"/>
+                                <TextBox x:Name="ScheduleDateBox" Width="95" ToolTip="Format RRRR-MM-DD (np. 2026-12-24) albo DD.MM.RRRR"/>
+                                <Button Content="Dziś" Click="ScheduleToday_Click"/>
+                                <Button Content="Jutro" Click="ScheduleTomorrow_Click"/>
+                                <Label Content="Godzina:" Margin="10,0,0,0"/>
+                                <TextBox x:Name="ScheduleTimeBox" Width="55" ToolTip="Format GG:MM (np. 18:30)"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Label Content="Tryb:" MinWidth="50"/>
+                                <ComboBox x:Name="ScheduleModeBox"
+                                          ToolTip="Po bieżącym utworze – plik wchodzi jako następny, gdy skończy się to, co teraz gra. Natychmiast – o zadanej godzinie przerywa bieżący utwór (jak przycisk „Następny”)."/>
+                                <Label Content="Powtarzanie:" Margin="10,0,0,0"/>
+                                <ComboBox x:Name="ScheduleRepeatBox"/>
+                            </StackPanel>
+                            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedFg}" Margin="3,4,3,4"
+                                       Text="Plik zagra o wskazanej godzinie, jeśli w tym czasie gra muzyka (Play). Gdy termin minął, a muzyka nie grała, wpis czeka jeszcze 5 minut, a potem jest pomijany. Wpisy cykliczne zostają w harmonogramie."/>
+                            <WrapPanel>
+                                <Button Content="➕  Dodaj do harmonogramu" Click="ScheduleAdd_Click"/>
+                                <Button Content="Usuń" Click="ScheduleRemove_Click"/>
+                                <Button Content="Usuń zrealizowane" Click="ScheduleClearDone_Click"
+                                        ToolTip="Usuwa wpisy jednorazowe, które już zagrały albo zostały pominięte"/>
+                            </WrapPanel>
+                        </StackPanel>
+                        <ListView x:Name="ScheduleList" SelectionMode="Extended" HorizontalContentAlignment="Stretch"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                            <ListView.View>
+                                <GridView>
+                                    <GridViewColumn Width="30">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay}" IsEnabled="{Binding CanToggle}"
+                                                          Click="ScheduleEnabled_Click" HorizontalAlignment="Center" Margin="0"
+                                                          ToolTip="Włączony / wyłączony"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Kiedy" Width="125" DisplayMemberBinding="{Binding WhenText}"/>
+                                    <GridViewColumn Header="Plik" Width="140">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding FileText}" ToolTip="{Binding Tip}" TextTrimming="CharacterEllipsis"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Tryb" Width="82"
+                                                    DisplayMemberBinding="{Binding ModeText, Converter={StaticResource LocConv}}"/>
+                                    <GridViewColumn Header="Powtórz" Width="84"
+                                                    DisplayMemberBinding="{Binding RepeatText, Converter={StaticResource LocConv}}"/>
+                                    <GridViewColumn Header="Status" Width="92"
+                                                    DisplayMemberBinding="{Binding StatusText, Converter={StaticResource LocConv}}"/>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- Zakładka: Dźwięk -->
+                <TabItem x:Name="SoundTab" Header="Dźwięk">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="8">
+                        <CheckBox x:Name="NormCheck" Content="Wyrównuj głośność utworów (normalizacja LUFS)"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <Label Content="Docelowa głośność (LUFS):"/>
+                            <Slider x:Name="TargetSlider" Minimum="-30" Maximum="-8" Value="-16" Width="220"
+                                    TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="2"
+                                    IsMoveToPointEnabled="True" VerticalAlignment="Center" Margin="4,0,0,0"
+                                    ToolTip="Docelowa głośność utworów (loudness). Dla radia typowo -16 … -14 LUFS; im bliżej 0, tym głośniej"/>
+                            <TextBlock x:Name="TargetText" Text="-16 LUFS" Width="70" Margin="8,0,0,0"
+                                       VerticalAlignment="Center" FontWeight="SemiBold"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Label Content="Maks. podbicie cichych utworów (dB):"/>
+                            <ComboBox x:Name="BoostBox"/>
+                        </StackPanel>
+                        <CheckBox x:Name="LimiterCheck" Content="Limiter szczytów (chroni przed przesterowaniem)" Margin="3,8,3,4"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Label Content="Miks utworów – przenikanie (s, 0 = wyłączony):"/>
+                            <ComboBox x:Name="CrossfadeBox"/>
+                        </StackPanel>
+                        <CheckBox x:Name="CrossfadeJingleCheck" Content="Miksuj także z dżinglami (domyślnie dżingle wchodzą „na twardo”)" Margin="3,4,3,4"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Label Content="Styl przenikania:"/>
+                            <ComboBox x:Name="CrossfadeStyleBox"
+                                      ToolTip="Płynne: poprzedni utwór cichnie, a następny narasta. Nakładanie: następny wchodzi od razu na pełnej głośności, a poprzedni gra do końca bez ściszania – bez wyciszania i narastania."/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Label Content="Fade in – narastanie na początku utworu (s, 0 = wyłączony):"/>
+                            <ComboBox x:Name="FadeInBox"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Label Content="Fade out – wyciszanie na końcu utworu (s, 0 = wyłączony):"/>
+                            <ComboBox x:Name="FadeOutBox"/>
+                        </StackPanel>
+                        <CheckBox x:Name="FadeJingleCheck" Content="Stosuj fade także do dżingli (domyślnie dżingle grają bez fade)" Margin="3,4,3,0"/>
+                        <CheckBox x:Name="FadeSkipCheck" Content="Przy ręcznym pominięciu utworu („Pomiń”) wycisz go (czas jak w fade out) zamiast ucinać" Margin="3,4,3,4"/>
+                        <CheckBox x:Name="TrimSilenceCheck" Margin="3,10,3,0"
+                                  Content="Pomijaj wykrytą ciszę w utworach"
+                                  ToolTip="Pomija ciszę dłuższą niż ustawiony limit. Poniżej wybierasz, czy dotyczy to początku, końca, czy obu. Dżingle mają osobną opcję."/>
+                        <CheckBox x:Name="TrimSilenceStartCheck" Margin="24,4,3,0"
+                                  IsEnabled="{Binding IsChecked, ElementName=TrimSilenceCheck}"
+                                  Content="na początku utworu"
+                                  ToolTip="Muzyka startuje od razu, bez ciszy przed pierwszym dźwiękiem."/>
+                        <CheckBox x:Name="TrimSilenceEndCheck" Margin="24,4,3,0"
+                                  IsEnabled="{Binding IsChecked, ElementName=TrimSilenceCheck}"
+                                  Content="na końcu utworu"
+                                  ToolTip="Po ostatnim dźwięku od razu wchodzi następny utwór; miks i fade out liczą się od ostatniego dźwięku. Wyłączone = utwór gra do końca pliku."/>
+                        <CheckBox x:Name="TrimJingleSilenceCheck" Margin="3,4,3,0"
+                                  Content="Przycinaj ciszę w dżinglach i na styku z nimi (osobno od utworów)"
+                                  ToolTip="Dżingle wchodzą bez ciszy na początku i na końcu, a utwór przed dżinglem i po nim też jest skracany do ok. 0,05 s ciszy – nie ma dziury między utworem a dżinglem. Działa niezależnie od opcji dla utworów."/>
+                        <CheckBox x:Name="SilenceAutoCheck" Margin="3,4,3,0" Checked="SilenceAuto_Changed" Unchecked="SilenceAuto_Changed"
+                                  Content="Automatycznie wykrywaj ciszę (próg dobierany do każdego pliku)"
+                                  ToolTip="Zamiast jednego progu dla wszystkich utworów program sam dobiera próg ciszy osobno dla początku i końca każdego pliku: na podstawie głośności utworu oraz równego szumu tła (np. z winylu lub kasety). Wyłącz, aby ustawić próg ręcznie."/>
+                        <StackPanel Orientation="Horizontal">
+                            <Label Content="Próg ciszy ręcznie (dBFS, gdy automat wyłączony):"/>
+                            <ComboBox x:Name="SilenceThrBox"
+                                      ToolTip="Dźwięk cichszy niż ten próg uznawany jest za ciszę. Typowo -50 dB; wyżej (np. -40) = bardziej agresywne przycinanie"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Label Content="Ile ciszy usunąć na początku / końcu utworu (s):"/>
+                            <ComboBox x:Name="SilenceKeepBox"
+                                      ToolTip="Tyle sekund ciszy zniknie z początku i z końca każdego utworu (nie więcej, niż jest ciszy – dźwięku program nie rusza). „całą” = cała cisza (zostaje ok. 0,05 s), „nic” = nie usuwaj."/>
+                        </StackPanel>
+                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedFg}" Margin="3,10,3,0"
+                                   Text="Każdy utwór (i dżingiel) jest mierzony przed odtworzeniem (pierwsze 4 minuty, wynik zapamiętywany na dysku), a następnie wzmacniany lub tłumiony do docelowej głośności. Dla radia typowe wartości to -16 do -14 LUFS. Zmiany działają od następnego utworu. Miks: pod koniec utworu następny wchodzi płynnie, a poprzedni cichnie (przenikanie equal-power). Styl „Nakładanie”: następny wchodzi od razu na pełnej głośności, a poprzedni gra do własnego końca bez ściszania (czas nakładania = czas przenikania; sumowane szczyty łagodzi limiter, jeśli jest włączony). Dżingle miksują się tylko przy zaznaczonej opcji „Miksuj także z dżinglami”; działa tylko, gdy utwór ma znaną długość i jest dłuższy niż 2x czas miksu. Fade in / fade out działa na przejściach BEZ miksu: początek utworu narasta od ciszy, a jego koniec wycisza się do ciszy (np. gdy miks jest wyłączony albo następny jest dżinglem). Przy miksowanym przejściu fade nie jest dodatkowo stosowany. Fade out wymaga znanej długości utworu. Przycinanie ciszy w utworach i w dżinglach to dwie osobne opcje. Przycinanie ciszy: plik jest skanowany w tle z wyprzedzeniem (przy włączonym automatycznym wykrywaniu próg ciszy jest dobierany osobno dla każdego pliku); z początku i końca utworu znika ustawiona ilość ciszy (albo cała), a cisza w środku utworu zostaje bez zmian. Miks i fade out liczą się wtedy od ostatniego dźwięku, nie od końca pliku, a przy miksie następny utwór wchodzi niemal od razu od pierwszego dźwięku. Wskazana ilość ciszy jest wycinana dokładnie (do ułamka sekundy), a dźwięku program nigdy nie rusza, a szum lub pojedynczy trzask na początku/końcu pliku nie blokuje przycinania (próg dotyczy wartości skutecznej, nie pojedynczych próbek). Czasy miksu, fade in/out i ilość usuwanej ciszy ustawia się co 0,5 s."/>
+                    </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Zakładka: Korektor -->
+                <TabItem x:Name="EqTab" Header="Korektor">
+                    <DockPanel Margin="8">
+                        <TextBlock DockPanel.Dock="Bottom" TextWrapping="Wrap" Foreground="{DynamicResource MutedFg}"
+                                   Margin="3,8,3,0"
+                                   Text="Korektor 5-pasmowy działa na całym sygnale nadawanym na antenę i w odsłuchu lokalnym – zmiany słychać od razu. Zakres ±12 dB, dwuklik na suwaku zeruje pasmo. Przy większych podbiciach włączony limiter (zakładka „Dźwięk”) chroni przed przesterowaniem."/>
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
+                            <CheckBox x:Name="EqEnableCheck" Content="Włącz korektor"
+                                      Checked="Eq_Changed" Unchecked="Eq_Changed"/>
+                            <Button Content="Zeruj wszystkie" Margin="16,2,2,2" Click="EqReset_Click"/>
+                        </StackPanel>
+                        <Grid x:Name="EqGrid" Margin="0,8,0,0"/>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- Zakładka: Stereo -->
+                <TabItem x:Name="StereoTab" Header="Stereo">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="8">
+                        <CheckBox x:Name="StereoEnableCheck" Content="Włącz imager / poszerzanie stereo"
+                                  ToolTip="Przetwarza obraz stereo całego sygnału nadawanego na antenę (i w odsłuchu lokalnym) – zmiany słychać od razu"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Label Content="Szerokość stereo:"/>
+                            <Slider x:Name="StereoWidthSlider" Minimum="0" Maximum="200" Value="130" Width="260"
+                                    TickFrequency="5" IsSnapToTickEnabled="True" SmallChange="5" LargeChange="20"
+                                    IsMoveToPointEnabled="True" VerticalAlignment="Center" Margin="4,0,0,0"
+                                    ToolTip="0 % = mono, 100 % = oryginał (bez zmian), 200 % = dwukrotnie szersze stereo. Dwuklik = 100 %."/>
+                            <TextBlock x:Name="StereoWidthText" Text="130%" Width="52" Margin="8,0,0,0"
+                                       VerticalAlignment="Center" FontWeight="SemiBold"/>
+                            <Button Content="Zeruj (100%)" Margin="8,2,2,2" Click="StereoReset_Click"
+                                    ToolTip="Przywraca oryginalną szerokość stereo"/>
+                        </StackPanel>
+                        <TextBlock Text="0 % – mono  ·  100 % – bez zmian  ·  200 % – maksymalne poszerzenie"
+                                   Foreground="{DynamicResource MutedFg}" Margin="3,2,3,0"/>
+                        <CheckBox x:Name="StereoBassMonoCheck" Margin="3,14,3,0"
+                                  Content="Mono basu – niskie tony zawsze w środku obrazu"
+                                  ToolTip="Usuwa różnice między kanałami poniżej wybranej częstotliwości. Bas zostaje mocny i czysty, lepiej gra w mono i na małych głośnikach, a poszerzanie nie rozmywa niskich tonów."/>
+                        <StackPanel Orientation="Horizontal">
+                            <Label Content="Mono poniżej (Hz):"/>
+                            <ComboBox x:Name="StereoBassHzBox" Width="90"
+                                      ToolTip="Częstotliwość graniczna mono basu; typowo 100–150 Hz"/>
+                        </StackPanel>
+                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedFg}" Margin="3,12,3,0"
+                                   Text="Imager rozdziela sygnał na część środkową (to, co wspólne dla obu kanałów: wokal, bas, werbel) i boczną (to, co je różni: pogłos, szerokie instrumenty) i zmienia głośność części bocznej – dlatego środek miksu zostaje na miejscu, a zmienia się tylko szerokość. Wartości powyżej 100 % poszerzają obraz; typowo 110–150 % wystarcza, bo duże poszerzenie pogarsza zgodność z mono i może osłabić środek miksu u słuchaczy na jednym głośniku. Nagrania mono (identyczne kanały) nie mają części bocznej, więc poszerzanie ich nie zmienia. Szerokość poniżej 100 % zawęża obraz, a 0 % daje czyste mono. Poszerzanie podnosi szczyty sygnału – przy włączonym limiterze (zakładka „Dźwięk”) szczyty są łagodnie ograniczane. Efekt działa po korektorze i przed regulacją głośności wyjścia, na całym sygnale – utworach i dżinglach – oraz w odsłuchu lokalnym."/>
+                    </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Zakładka: Serwery -->
+                <TabItem x:Name="ServersTab" Header="Serwery">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="8">
+                            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MutedFg}" Margin="3,0,3,6"
+                                       Text="Ten sam strumień idzie jednocześnie na wszystkie zaznaczone serwery. Każdy ma własne połączenie, bitrate i automatyczne łączenie ponowne – awaria jednego nie przerywa nadawania na pozostałe. Gdy nadawanie trwa, odznaczenie serwera rozłącza tylko jego (odtwarzanie i pozostałe serwery grają dalej) – wtedy możesz zmienić jego ustawienia i zaznaczyć go z powrotem."/>
+
+                            <ListBox x:Name="ServerList" Height="110" SelectionMode="Single"
+                                     HorizontalContentAlignment="Stretch"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     SelectionChanged="ServerList_SelectionChanged">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay}" Click="ServerEnabled_Click"
+                                                      VerticalAlignment="Center"
+                                                      ToolTip="Nadawaj na ten serwer. W trakcie nadawania odznaczenie rozłącza tylko ten serwer (bez przerywania odtwarzania), zaznaczenie łączy go ponownie."/>
+                                            <TextBlock Grid.Column="1" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center" ToolTip="{Binding Address}"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding Status, Converter={StaticResource LocConv}}" Margin="10,0,0,0" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource MutedFg}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <WrapPanel x:Name="ServerButtons" Margin="0,6,0,8">
+                                <Button Content="＋ Dodaj serwer" Click="AddServer_Click"
+                                        ToolTip="Dodaje kolejny serwer, na który będzie nadawany ten sam strumień"/>
+                                <Button Content="Duplikuj" Click="DuplicateServer_Click"
+                                        ToolTip="Kopiuje zaznaczony serwer (np. ten sam serwer, inny mountpoint / bitrate)"/>
+                                <Button x:Name="RemoveServerButton" Content="Usuń serwer" Click="RemoveServer_Click"/>
+                            </WrapPanel>
+
+                            <TextBlock x:Name="ServerLockHint" TextWrapping="Wrap" Margin="3,0,3,8" Visibility="Collapsed"
+                                       Foreground="{DynamicResource WarnFg}" FontWeight="SemiBold"
+                                       Text="Ten serwer jest teraz włączony (połączony lub się łączy), więc jego ustawień nie można zmieniać. Odznacz go na liście – zostanie rozłączony bez przerywania odtwarzania i pozostałych serwerów – zmień ustawienia i zaznacz go z powrotem."/>
+
+                            <Grid x:Name="ServerPanel">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <Label Grid.Row="0" Content="Nazwa serwera:"/>
+                                <TextBox Grid.Row="0" Grid.Column="1" x:Name="NameBox" TextChanged="ServerText_Changed"
+                                         ToolTip="Nazwa tylko na liście (opcjonalna); gdy pusta, pokazujemy adres serwera"/>
+
+                                <Label Grid.Row="1" Content="Host:"/>
+                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="HostBox" TextChanged="ServerText_Changed"/>
+
+                                <Label Grid.Row="2" Content="Port:"/>
+                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="PortBox" Width="80" HorizontalAlignment="Left"
+                                         TextChanged="ServerText_Changed"/>
+
+                                <Label Grid.Row="3" Content="Mountpoint:"/>
+                                <TextBox Grid.Row="3" Grid.Column="1" x:Name="MountBox" TextChanged="ServerText_Changed"/>
+
+                                <Label Grid.Row="4" Content="Użytkownik:"/>
+                                <TextBox Grid.Row="4" Grid.Column="1" x:Name="UserBox"/>
+
+                                <Label Grid.Row="5" Content="Hasło:"/>
+                                <PasswordBox Grid.Row="5" Grid.Column="1" x:Name="PassBox"/>
+
+                                <Label Grid.Row="6" Content="Metoda:"/>
+                                <ComboBox Grid.Row="6" Grid.Column="1" x:Name="MethodBox"/>
+
+                                <Label Grid.Row="7" Content="Połączenie:"/>
+                                <CheckBox Grid.Row="7" Grid.Column="1" x:Name="TlsCheck" Content="Szyfrowane (TLS / https)"
+                                          Checked="ServerCheck_Changed" Unchecked="ServerCheck_Changed"/>
+
+                                <Label Grid.Row="8" Content="Kodek:"/>
+                                <ComboBox Grid.Row="8" Grid.Column="1" x:Name="CodecBox" SelectionChanged="Codec_Changed"
+                                          ToolTip="MP3 (LAME), AAC-LC albo FLAC (bezstratny, Ogg; duży transfer – ok. 500–1000 kb/s na słuchacza; 24 bity i 96/192 kHz – kilka razy więcej). AAC i FLAC wymagają ffmpeg.exe w folderze programu lub w PATH"/>
+
+                                <Label Grid.Row="9" x:Name="BitrateModeLabel" Content="Tryb bitrate:"/>
+                                <ComboBox Grid.Row="9" Grid.Column="1" x:Name="BitrateModeBox" SelectionChanged="BitrateMode_Changed"
+                                          ToolTip="CBR – stały bitrate (przewidywalne obciążenie łącza, zalecane dla radia). VBR – zmienny bitrate o zadanej jakości (lepsza jakość przy tym samym średnim bitrate, ale zmienny transfer). Dla AAC VBR jest eksperymentalny (natywny enkoder ffmpeg) – zalecany CBR."/>
+
+                                <Label Grid.Row="10" x:Name="BitrateLabel" Content="Bitrate (kbps):"/>
+                                <ComboBox Grid.Row="10" Grid.Column="1" x:Name="BitrateBox"/>
+                                <ComboBox Grid.Row="10" Grid.Column="1" x:Name="VbrQualityBox" Visibility="Collapsed"
+                                          ToolTip="Jakość VBR w skali LAME: V0 = najwyższa (MP3 ok. 245 kb/s), V2 ≈ 190 kb/s, V4 ≈ 165 kb/s, V5 ≈ 130 kb/s, V7 ≈ 100 kb/s, V9 = najniższa (ok. 65 kb/s). Wartości przybliżone, zależą od muzyki. W AAC skala jest przeliczana na jakość enkodera ffmpeg."/>
+
+                                <Label Grid.Row="11" Content="Próbkowanie:"/>
+                                <ComboBox Grid.Row="11" Grid.Column="1" x:Name="SampleRateBox"
+                                          ToolTip="Częstotliwość próbkowania strumienia na ten serwer: 44,1 albo 48 kHz (MP3, AAC); dla FLAC także 88,2 / 96 / 176,4 / 192 kHz"/>
+
+                                <Label Grid.Row="12" x:Name="BitDepthLabel" Content="Rozdzielczość:"/>
+                                <ComboBox Grid.Row="12" Grid.Column="1" x:Name="BitDepthBox"
+                                          ToolTip="Rozdzielczość strumienia FLAC: 16 albo 24 bity. Silnik miksuje dźwięk w 16 bitach, więc 24 bity nie dodają szczegółów do nagrań 16-bitowych – to tylko format strumienia (większy transfer), przydatny dla odbiorników oczekujących 24 bitów."/>
+
+                                <Label Grid.Row="13" Content="Nazwa stacji:"/>
+                                <TextBox Grid.Row="13" Grid.Column="1" x:Name="StationBox"/>
+
+                                <Label Grid.Row="14" Content="Gatunek:"/>
+                                <TextBox Grid.Row="14" Grid.Column="1" x:Name="GenreBox"/>
+
+                                <Label Grid.Row="15" Content="Opis:"/>
+                                <TextBox Grid.Row="15" Grid.Column="1" x:Name="DescBox"/>
+
+                                <CheckBox Grid.Row="16" Grid.Column="1" x:Name="PublicCheck" Content="Publikuj na liście katalogu"/>
+                            </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+            </TabControl>
+        </Grid>
+
+        <!-- ===== Log ===== -->
+        <GroupBox Grid.Row="2" Header="Dziennik" Margin="0,8,0,0">
+            <TextBox x:Name="LogBox" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas"
+                     VerticalScrollBarVisibility="Auto" Margin="2"/>
+        </GroupBox>
+    </Grid>
+    </DockPanel>
+</Window>
