@@ -94,6 +94,9 @@ public sealed class ScheduleEntry : INotifyPropertyChanged
     [JsonIgnore]
     public string Tip => LastFired is DateTime lf ? $"{Path}\nOstatnio zagrano: {lf:yyyy-MM-dd HH:mm:ss}" : Path;
 
+    /// <summary>Wpis czeka na swoją godzinę i jest włączony (pozostałe są w liście przygaszone).</summary>
+    [JsonIgnore] public bool IsActive => Enabled && State == ScheduleState.Pending;
+
     /// <summary>Zaznaczenie „włączony” ma sens tylko dla wpisów, które jeszcze czekają.</summary>
     [JsonIgnore] public bool CanToggle => State == ScheduleState.Pending;
 

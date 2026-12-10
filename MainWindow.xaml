@@ -554,6 +554,16 @@
                         </StackPanel>
                         <ListView x:Name="ScheduleList" SelectionMode="Extended" HorizontalContentAlignment="Stretch"
                                   ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem" BasedOn="{StaticResource ThemedListViewItem}">
+                                    <Style.Triggers>
+                                        <!-- wpisy wyłączone, zagrane i pominięte są przygaszone -->
+                                        <DataTrigger Binding="{Binding IsActive}" Value="False">
+                                            <Setter Property="Opacity" Value="0.55"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListView.ItemContainerStyle>
                             <ListView.View>
                                 <GridView ColumnHeaderContainerStyle="{StaticResource ThemedGridHeader}">
                                     <GridViewColumn Width="30">
